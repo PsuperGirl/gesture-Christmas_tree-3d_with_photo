@@ -658,10 +658,10 @@
         // Photos follow the outline, ornaments fill the heart
         setHeartPosition(isPhoto) {
           // golden-ratio steps spread the photos evenly along the outline
-          const turn = isPhoto ? (this.mesh.id / 3 * 0.618034) % 1 : Math.random();
+          const turn = isPhoto ? (particleSystem.filter(q => q.type === 'PHOTO').length * 0.618034) % 1 : Math.random();
           const p = heartPoint(turn * Math.PI * 2);
-          const fill = isPhoto ? 0.95 + Math.random() * 0.2 : Math.sqrt(Math.random()) * 0.92;
-          const depth = isPhoto ? 1.5 + Math.random() * 2 : (Math.random() - 0.5) * 6 * (1 - fill * 0.7);
+          const fill = isPhoto ? 1.0 + Math.random() * 0.1 : Math.sqrt(Math.random()) * 0.92;
+          const depth = isPhoto ? 1 + Math.random() : (Math.random() - 0.5) * 6 * (1 - fill * 0.7);
           this.posScatter.set(p.x * 15 * fill, p.y * 13.5 * fill - 0.5, depth);
         }
     
@@ -852,7 +852,7 @@
         const frameMat = new THREE.MeshStandardMaterial({
           color: CONFIG.colors.champagneGold,
           metalness: 1.0,
-          roughness: 0.1
+          roughness: 0.6
         });
         const frame = new THREE.Mesh(frameGeo, frameMat);
     
