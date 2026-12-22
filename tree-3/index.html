@@ -497,10 +497,10 @@
         });
       }
     
-      // Limits the picture to about 2.5 million pixels, which matters on 4K and 5K screens
+      // Limits the picture to about 4 million pixels, which matters on 4K and 5K screens
       function safePixelRatio() {
         const wanted = Math.min(window.devicePixelRatio, 2);
-        return Math.min(wanted, Math.sqrt(2.5e6 / (window.innerWidth * window.innerHeight)));
+        return Math.min(wanted, Math.sqrt(4e6 / (window.innerWidth * window.innerHeight)));
       }
     
       function alertGraphicsLost() {
@@ -942,7 +942,28 @@
         updatePhotoLayout();
       }
     
-      async function photoTexture(blob, maxSide) {
+      function drawLabel(c, label) {
+        const g = c.getContext('2d');
+        const size = Math.max(c.width, c.height) * 0.06;
+        const shade = g.createLinearGradient(0, 0, 0, size * 2.2);
+        shade.addColorStop(0, 'rgba(40, 5, 18, 0.75)');
+        shade.addColorStop(1, 'rgba(40, 5, 18, 0)');
+        g.fillStyle = shade;
+        g.fillRect(0, 0, c.width, size * 2.2);
+        g.font = `italic ${size}px Georgia, 'Times New Roman', serif`;
+        g.textAlign = 'center';
+        g.textBaseline = 'middle';
+        g.fillStyle = '#fff1f3';
+        g.fillText(label, c.width / 2, size * 0.95);
+      }
+    
+      // '2026-07-12' becomes '12 July 2026'
+      function dateLabel(iso) {
+        if (!iso) return '';
+        return new Date(iso + 'T12:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+      }
+    
+      async function photoTexture(blob, maxSide, label) {
         const bmp = await createImageBitmap(blob);
         const k = Math.min(1, maxSide / Math.max(bmp.width, bmp.height));
         const c = document.createElement('canvas');
@@ -950,17 +971,19 @@
         c.height = Math.max(1, Math.round(bmp.height * k));
         c.getContext('2d', { willReadFrequently: true }).drawImage(bmp, 0, 0, c.width, c.height);
         bmp.close();
+        if (label) drawLabel(c, label);
         const t = new THREE.CanvasTexture(c);
         t.colorSpace = THREE.SRGBColorSpace;
+        t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy()); // keeps tilted photos sharp
         return t;
       }
     
       // Every photo gets a small texture. The opened photo gets a sharp one.
-      async function addPhotoFromBlob(blob) {
-        const t = await photoTexture(blob, 320);
+      async function addPhotoFromBlob(blob, label) {
+        const t = await photoTexture(blob, 448, label);
         addPhotoToScene(t);
         const mesh = particleSystem[particleSystem.length - 1].mesh;
-        mesh.userData = { blob, small: t };
+        mesh.userData = { blob, label, small: t };
       }
     
       let sharp = { mesh: null, texture: null };
@@ -971,7 +994,7 @@
         if (sharp.texture) sharp.texture.dispose();
         const mine = sharp = { mesh: wanted, texture: null };
         if (!wanted || !wanted.userData.blob) return;
-        photoTexture(wanted.userData.blob, 1024).then((t) => {
+        photoTexture(wanted.userData.blob, 1280, wanted.userData.label).then((t) => {
           if (sharp !== mine) return;
           mine.texture = t;
           wanted.children[1].material.map = t;
@@ -999,9 +1022,11 @@
         try {
           const raw = Uint8Array.from(atob(keyText.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
           const key = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['decrypt']);
+          let dates = [];
           try {
             const w = new Uint8Array(await (await fetch('./photos/words.bin', { cache: 'no-cache' })).arrayBuffer());
             const words = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: w.slice(0, 12) }, key, w.slice(12))));
+            dates = words.dates || [];
             document.getElementById('title').textContent = words.title;
             document.getElementById('dedication').textContent = words.dedication;
           } catch (e) { console.warn('Words not loaded'); }
@@ -1015,7 +1040,7 @@
             try {
               const data = new Uint8Array(await (await fetch(`./photos/${n}.bin`)).arrayBuffer());
               const jpg = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: data.slice(0, 12) }, key, data.slice(12));
-              await addPhotoFromBlob(new Blob([jpg], { type: 'image/jpeg' }));
+              await addPhotoFromBlob(new Blob([jpg], { type: 'image/jpeg' }), dateLabel(dates[n - 1]));
               shown++;
             } catch (e) { console.warn('Photo not loaded:', n); }
             }

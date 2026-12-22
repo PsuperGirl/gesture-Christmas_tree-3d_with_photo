@@ -494,10 +494,10 @@
         });
       }
     
-      // Limits the picture to about 2.5 million pixels, which matters on 4K and 5K screens
+      // Limits the picture to about 4 million pixels, which matters on 4K and 5K screens
       function safePixelRatio() {
         const wanted = Math.min(window.devicePixelRatio, 2);
-        return Math.min(wanted, Math.sqrt(2.5e6 / (window.innerWidth * window.innerHeight)));
+        return Math.min(wanted, Math.sqrt(4e6 / (window.innerWidth * window.innerHeight)));
       }
     
       function alertGraphicsLost() {
@@ -938,12 +938,13 @@
         bmp.close();
         const t = new THREE.CanvasTexture(c);
         t.colorSpace = THREE.SRGBColorSpace;
+        t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy()); // keeps tilted photos sharp
         return t;
       }
     
       // Every photo gets a small texture. The opened photo gets a sharp one.
       async function addPhotoFromBlob(blob) {
-        const t = await photoTexture(blob, 320);
+        const t = await photoTexture(blob, 448);
         addPhotoToScene(t);
         const mesh = particleSystem[particleSystem.length - 1].mesh;
         mesh.userData = { blob, small: t };
@@ -957,7 +958,7 @@
         if (sharp.texture) sharp.texture.dispose();
         const mine = sharp = { mesh: wanted, texture: null };
         if (!wanted || !wanted.userData.blob) return;
-        photoTexture(wanted.userData.blob, 1024).then((t) => {
+        photoTexture(wanted.userData.blob, 1280).then((t) => {
           if (sharp !== mine) return;
           mine.texture = t;
           wanted.children[1].material.map = t;
