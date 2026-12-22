@@ -377,6 +377,8 @@
       let mainGroup;
       let clock = new THREE.Clock();
       let particleSystem = [];
+      const ornaments = []; // drawn by batchOrnaments, not added to the scene one by one
+      const batches = [];
       let photoMeshGroup = new THREE.Group();
       let handLandmarker, video;
       let caneTexture;
@@ -407,6 +409,7 @@
         createTextures();
         createParticles();
         createDust();
+        batchOrnaments();
         createSnow();
         loadPredefinedImages();
         setupPostProcessing();
@@ -456,7 +459,7 @@
           mouse.y = -(e.clientY / window.innerHeight) * 2 + 1;
           raycaster.setFromCamera(mouse, camera);
     
-          const intersects = raycaster.intersectObjects(mainGroup.children, true);
+          const intersects = raycaster.intersectObjects(photoMeshGroup.children, true);
     
           let clickedPhoto = null;
           for (let hit of intersects) {
@@ -491,6 +494,18 @@
         });
       }
     
+      // Limits the picture to about 2.5 million pixels, which matters on 4K and 5K screens
+      function safePixelRatio() {
+        const wanted = Math.min(window.devicePixelRatio, 2);
+        return Math.min(wanted, Math.sqrt(2.5e6 / (window.innerWidth * window.innerHeight)));
+      }
+    
+      function alertGraphicsLost() {
+        const box = document.getElementById('msg-box');
+        box.innerHTML = 'The 3D graphics stopped.<br><br><button class="control-btn" onclick="location.reload()">Reload</button>';
+        box.style.display = 'block';
+      }
+    
       // --- 核心 Three.js 逻辑 ---
       function initThree() {
         const container = document.getElementById('canvas-container');
@@ -506,11 +521,12 @@
         } catch (e) {
           renderer = new THREE.WebGLRenderer({ antialias: false }); // lighter second attempt
         }
-        // Hand the graphics memory back when the page is left, so it can be opened again
-        window.addEventListener('pagehide', () => { renderer.dispose(); renderer.forceContextLoss(); });
-        window.addEventListener('pageshow', (e) => { if (e.persisted) location.reload(); });
+        renderer.domElement.addEventListener('webglcontextlost', (e) => {
+          e.preventDefault();
+          alertGraphicsLost();
+        });
         renderer.setSize(window.innerWidth, window.innerHeight);
-        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.setPixelRatio(safePixelRatio());
         renderer.toneMapping = THREE.ReinhardToneMapping;
         renderer.toneMappingExposure = 2.2;
         container.appendChild(renderer.domElement);
@@ -753,7 +769,7 @@
       }
     
       function createParticles() {
-        const sphereGeo = new THREE.SphereGeometry(0.5, 32, 32);
+        const sphereGeo = new THREE.SphereGeometry(0.5, 18, 14);
         const boxGeo = new THREE.BoxGeometry(0.55, 0.55, 0.55);
     
         const curve = new THREE.CatmullRomCurve3([
@@ -805,7 +821,7 @@
           mesh.scale.set(s, s, s);
           mesh.rotation.set(Math.random() * 6, Math.random() * 6, Math.random() * 6);
     
-          mainGroup.add(mesh);
+          ornaments.push(mesh);
           particleSystem.push(new Particle(mesh, type, false));
         }
     
@@ -845,13 +861,35 @@
         mainGroup.add(photoMeshGroup);
       }
     
+      function batchOrnaments() {
+        const groups = new Map();
+        for (const m of ornaments) {
+          const key = m.geometry.uuid + m.material.uuid;
+          if (!groups.has(key)) groups.set(key, []);
+          groups.get(key).push(m);
+        }
+        for (const meshes of groups.values()) {
+          const batch = new THREE.InstancedMesh(meshes[0].geometry, meshes[0].material, meshes.length);
+          batch.frustumCulled = false;
+          mainGroup.add(batch);
+          batches.push({ batch, meshes });
+        }
+      }
+    
+      function updateBatches() {
+        for (const { batch, meshes } of batches) {
+          meshes.forEach((m, i) => { m.updateMatrix(); batch.setMatrixAt(i, m.matrix); });
+          batch.instanceMatrix.needsUpdate = true;
+        }
+      }
+    
       function createDust() {
         const geo = new THREE.TetrahedronGeometry(0.08, 0);
         const mat = new THREE.MeshBasicMaterial({ color: 0xffeebb, transparent: true, opacity: 0.8 });
         for (let i = 0; i < CONFIG.particles.dustCount; i++) {
           const mesh = new THREE.Mesh(geo, mat);
           mesh.scale.setScalar(0.5 + Math.random());
-          mainGroup.add(mesh);
+          ornaments.push(mesh);
           particleSystem.push(new Particle(mesh, 'DUST', true));
         }
       }
@@ -890,18 +928,40 @@
         updatePhotoLayout();
       }
     
-      // Shrinks large photos so many of them fit in graphics memory
-      async function addPhotoFromBlob(blob) {
+      async function photoTexture(blob, maxSide) {
         const bmp = await createImageBitmap(blob);
-        const k = Math.min(1, 1024 / Math.max(bmp.width, bmp.height));
+        const k = Math.min(1, maxSide / Math.max(bmp.width, bmp.height));
         const c = document.createElement('canvas');
         c.width = Math.max(1, Math.round(bmp.width * k));
         c.height = Math.max(1, Math.round(bmp.height * k));
-        c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+        c.getContext('2d', { willReadFrequently: true }).drawImage(bmp, 0, 0, c.width, c.height);
         bmp.close();
         const t = new THREE.CanvasTexture(c);
         t.colorSpace = THREE.SRGBColorSpace;
+        return t;
+      }
+    
+      // Every photo gets a small texture. The opened photo gets a sharp one.
+      async function addPhotoFromBlob(blob) {
+        const t = await photoTexture(blob, 320);
         addPhotoToScene(t);
+        const mesh = particleSystem[particleSystem.length - 1].mesh;
+        mesh.userData = { blob, small: t };
+      }
+    
+      let sharp = { mesh: null, texture: null };
+      function updateSharpPhoto() {
+        const wanted = STATE.mode === 'FOCUS' ? STATE.focusTarget : null;
+        if (wanted === sharp.mesh) return;
+        if (sharp.mesh) sharp.mesh.children[1].material.map = sharp.mesh.userData.small;
+        if (sharp.texture) sharp.texture.dispose();
+        const mine = sharp = { mesh: wanted, texture: null };
+        if (!wanted || !wanted.userData.blob) return;
+        photoTexture(wanted.userData.blob, 1024).then((t) => {
+          if (sharp !== mine) return;
+          mine.texture = t;
+          wanted.children[1].material.map = t;
+        }).catch(() => {});
       }
     
       async function handleImageUpload(e) {
@@ -1037,7 +1097,9 @@
         window.addEventListener('resize', () => {
           camera.aspect = window.innerWidth / window.innerHeight;
           camera.updateProjectionMatrix();
+          renderer.setPixelRatio(safePixelRatio());
           renderer.setSize(window.innerWidth, window.innerHeight);
+          composer.setPixelRatio(safePixelRatio());
           composer.setSize(window.innerWidth, window.innerHeight);
           if (bloomPass) bloomPass.setSize(window.innerWidth, window.innerHeight); // ✅ 新增
         });
@@ -1104,6 +1166,8 @@
         mainGroup.rotation.x = STATE.rotation.x;
     
         particleSystem.forEach(p => p.update(dt, STATE.mode, STATE.focusTarget));
+        updateBatches();
+        updateSharpPhoto();
         updateSnow();
     
         applyBloomTuningForMode(); // ✅ 新增：每帧根据模式调 Bloom/曝光
@@ -1113,7 +1177,7 @@
     
       init().catch((e) => {
         console.error(e);
-        showStartProblem('The 3D graphics could not start. Close other tabs showing a tree, then try again.');
+        showStartProblem('The 3D graphics could not start. Quit your browser completely, open it again, and try the link once more.');
       });
     </script>
 </body>
