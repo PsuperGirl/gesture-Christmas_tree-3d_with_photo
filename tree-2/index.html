@@ -277,7 +277,7 @@
         document.getElementById('retry').hidden = false;
       }
       setTimeout(() => {
-        if (!window.treeStarted) showStartProblem('This is taking longer than usual');
+        if (!window.treeStarted && !window.treeFailed) showStartProblem('This is taking longer than usual');
       }, 15000);
     </script>
 
@@ -1177,6 +1177,7 @@
     
       init().catch((e) => {
         console.error(e);
+        window.treeFailed = true;
         showStartProblem('The 3D graphics could not start. Quit your browser completely, open it again, and try the link once more.');
       });
     </script>
