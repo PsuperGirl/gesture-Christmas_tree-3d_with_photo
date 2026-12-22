@@ -1053,7 +1053,7 @@
     
       function animate() {
         requestAnimationFrame(animate);
-        const dt = clock.getDelta();
+        const dt = Math.min(clock.getDelta(), 0.1); // no jumps after the tab was in the background
     
         // 交互逻辑核心：手势优先 > 触摸 > 自动旋转
         if (STATE.hand.detected) {
