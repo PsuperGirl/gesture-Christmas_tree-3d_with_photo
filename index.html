@@ -904,14 +904,19 @@
           const key = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['decrypt']);
           const count = await (await fetch('./photos/count.json', { cache: 'no-cache' })).json();
           let shown = 0;
-          for (let n = 1; n <= count; n++) {
+          let next = 1;
+          // eight downloads at a time
+          await Promise.all(Array.from({ length: 8 }, async () => {
+            while (next <= count) {
+            const n = next++;
             try {
               const data = new Uint8Array(await (await fetch(`./photos/${n}.bin`)).arrayBuffer());
               const jpg = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: data.slice(0, 12) }, key, data.slice(12));
               await addPhotoFromBlob(new Blob([jpg], { type: 'image/jpeg' }));
               shown++;
             } catch (e) { console.warn('Photo not loaded:', n); }
-          }
+            }
+          }));
           if (!shown) throw new Error('no photos');
         } catch (e) {
           debugInfo.innerText = 'The group photos could not be opened. Check that you have the full link.';
