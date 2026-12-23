@@ -35,7 +35,7 @@
             z-index: 10; pointer-events: none;
             display: flex; flex-direction: column; 
             align-items: center;
-            padding-top: 40px;
+            padding-top: 14px;
             box-sizing: border-box;
             transition: opacity 0.5s ease;
         }
@@ -91,6 +91,24 @@
 --> */
         .btn-group {
             display: flex; flex-direction: column; gap: 10px; align-items: flex-end;
+        }
+
+        /* Peptide spectrum under the title */
+        #spectrum { width: min(560px, calc(100vw - 500px)); max-height: 15vh; margin-top: 4px; overflow: visible; flex-shrink: 0; }
+        #spectrum path { fill: none; stroke-width: 2; }
+        #spectrum .axis { stroke: rgba(252, 238, 167, 0.5); stroke-width: 1; }
+        #spectrum path.b { stroke: #ffd966; }
+        #spectrum path.y { stroke: #e8574f; }
+        #spectrum .ruler { stroke: rgba(252, 238, 167, 0.75); stroke-width: 1; }
+        #spectrum .drop { stroke: rgba(252, 238, 167, 0.25); stroke-width: 1; stroke-dasharray: 2 3; }
+        #spectrum text { fill: #fceea7; font: 9px Arial, sans-serif; }
+        #spectrum .aa { font: 700 14px Arial, sans-serif; text-anchor: middle; }
+        #spectrum .num { text-anchor: middle; opacity: 0.75; }
+        #spectrum .key.b { fill: #ffd966; }
+        #spectrum .key.y { fill: #ff8078; }
+        @media (max-width: 899px) {
+            #spectrum { width: 94vw; }
+            .controls-wrapper { top: 200px; }
         }
 
         .control-btn {
@@ -304,6 +322,32 @@
 
     <div id="ui-layer">
         <h1>Merry Christmas</h1>
+        <svg id="spectrum" viewBox="0 0 560 112" role="img" aria-label="Fragment spectrum of the peptide MERRYCHRISTMAS">
+            <path class="axis" d="M4 94H556M162.5 94v4M317.1 94v4M471.6 94v4"/>
+            <path class="y" d="M40.8 94V88.0M62.7 94V84.9M103.2 94V79.1M134.5 94V74.6M161.4 94V70.8M196.3 94V65.8M244.6 94V58.9M286.9 94V55.8M318.8 94V60.3M369.2 94V67.5M417.4 94V74.4M465.7 94V81.2M505.6 94V86.9"/>
+            <path class="b" d="M48.8 94V82.5M88.7 94V73.3M137.0 94V62.2M185.2 94V51.1M235.6 94V39.5M267.4 94V32.2M309.8 94V37.6M358.1 94V48.7M393.0 94V56.7M419.9 94V62.9M451.1 94V70.1M491.6 94V79.4M513.6 94V84.5"/>
+            <path class="ruler" d="M8.3 16H540.5M8.3 12v8M48.8 12v8M88.7 12v8M137.0 12v8M185.2 12v8M235.6 12v8M267.4 12v8M309.8 12v8M358.1 12v8M393.0 12v8M419.9 12v8M451.1 12v8M491.6 12v8M513.6 12v8M540.5 12v8"/>
+            <path class="drop" d="M48.8 22V80.5M88.7 22V71.3M137.0 22V60.2M185.2 22V49.1M235.6 22V37.5M267.4 22V30.2M309.8 22V35.6M358.1 22V46.7M393.0 22V54.7M419.9 22V60.9M451.1 22V68.1M491.6 22V77.4M513.6 22V82.5"/>
+            <text class="aa" x="28.6" y="12">M</text>
+            <text class="aa" x="68.8" y="12">E</text>
+            <text class="aa" x="112.8" y="12">R</text>
+            <text class="aa" x="161.1" y="12">R</text>
+            <text class="aa" x="210.4" y="12">Y</text>
+            <text class="aa" x="251.5" y="12">C</text>
+            <text class="aa" x="288.6" y="12">H</text>
+            <text class="aa" x="333.9" y="12">R</text>
+            <text class="aa" x="375.5" y="12">I</text>
+            <text class="aa" x="406.5" y="12">S</text>
+            <text class="aa" x="435.5" y="12">T</text>
+            <text class="aa" x="471.4" y="12">M</text>
+            <text class="aa" x="502.6" y="12">A</text>
+            <text class="aa" x="527.1" y="12">S</text>
+            <text class="num" x="162.5" y="108">500</text>
+            <text class="num" x="317.1" y="108">1000</text>
+            <text class="num" x="471.6" y="108">1500</text>
+            <text class="num" x="546" y="108">m/z</text>
+            <text class="key b" x="8" y="36">b ions</text><text class="key y" x="8" y="48">y ions</text>
+            <text class="key" x="552" y="36" text-anchor="end">[M+H]⁺ 1740.81</text></svg>
         
         <div class="controls-wrapper">
             <div class="btn-group">
@@ -358,7 +402,7 @@
           treeHeight: 24,
           treeRadius: 8
         },
-        camera: { z: 50 }
+        camera: { z: 57 }
       };
     
       const STATE = {
@@ -532,6 +576,7 @@
         container.appendChild(renderer.domElement);
     
         mainGroup = new THREE.Group();
+        mainGroup.position.y = -2.2; // leaves room for the spectrum
         scene.add(mainGroup);
       }
     
@@ -708,7 +753,7 @@
     
           if (mode === 'FOCUS') {
             if (this.mesh === focusTargetMesh) {
-              const desiredWorldPos = new THREE.Vector3(0, 2, 35);
+              const desiredWorldPos = new THREE.Vector3(0, 0.6, 41);
               const invMatrix = new THREE.Matrix4().copy(mainGroup.matrixWorld).invert();
               target = desiredWorldPos.applyMatrix4(invMatrix);
             } else {
