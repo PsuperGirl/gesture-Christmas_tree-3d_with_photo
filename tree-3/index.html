@@ -957,10 +957,14 @@
         g.fillText(label, c.width / 2, size * 0.95);
       }
     
-      // '2026-07-12' becomes '12 July 2026'
+      // '2026-07-12' becomes '12 July 2026', '2026-07' becomes 'July 2026'
       function dateLabel(iso) {
         if (!iso) return '';
-        return new Date(iso + 'T12:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+        const [y, m, d] = iso.split('-').map(Number);
+        const options = { year: 'numeric' };
+        if (m) options.month = 'long';
+        if (d) options.day = 'numeric';
+        return new Date(y, (m || 1) - 1, d || 1, 12).toLocaleDateString('en-GB', options);
       }
     
       async function photoTexture(blob, maxSide, label) {
@@ -1024,9 +1028,12 @@
           const key = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['decrypt']);
           let dates = [];
           try {
+            const d = new Uint8Array(await (await fetch('./photos/dates.bin', { cache: 'no-cache' })).arrayBuffer());
+            dates = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: d.slice(0, 12) }, key, d.slice(12))));
+          } catch (e) { console.warn('Dates not loaded'); }
+          try {
             const w = new Uint8Array(await (await fetch('./photos/words.bin', { cache: 'no-cache' })).arrayBuffer());
             const words = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: w.slice(0, 12) }, key, w.slice(12))));
-            dates = words.dates || [];
             document.getElementById('title').textContent = words.title;
             document.getElementById('dedication').textContent = words.dedication;
           } catch (e) { console.warn('Words not loaded'); }

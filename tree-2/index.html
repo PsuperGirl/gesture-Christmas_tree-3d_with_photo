@@ -928,7 +928,32 @@
         updatePhotoLayout();
       }
     
-      async function photoTexture(blob, maxSide) {
+      function drawLabel(c, label) {
+        const g = c.getContext('2d');
+        const size = Math.max(c.width, c.height) * 0.06;
+        const shade = g.createLinearGradient(0, 0, 0, size * 2.2);
+        shade.addColorStop(0, 'rgba(8, 14, 26, 0.75)');
+        shade.addColorStop(1, 'rgba(8, 14, 26, 0)');
+        g.fillStyle = shade;
+        g.fillRect(0, 0, c.width, size * 2.2);
+        g.font = `italic ${size}px Georgia, 'Times New Roman', serif`;
+        g.textAlign = 'center';
+        g.textBaseline = 'middle';
+        g.fillStyle = '#fff6dc';
+        g.fillText(label, c.width / 2, size * 0.95);
+      }
+    
+      // '2026-07-12' becomes '12 July 2026', '2026-07' becomes 'July 2026'
+      function dateLabel(iso) {
+        if (!iso) return '';
+        const [y, m, d] = iso.split('-').map(Number);
+        const options = { year: 'numeric' };
+        if (m) options.month = 'long';
+        if (d) options.day = 'numeric';
+        return new Date(y, (m || 1) - 1, d || 1, 12).toLocaleDateString('en-GB', options);
+      }
+    
+      async function photoTexture(blob, maxSide, label) {
         const bmp = await createImageBitmap(blob);
         const k = Math.min(1, maxSide / Math.max(bmp.width, bmp.height));
         const c = document.createElement('canvas');
@@ -936,6 +961,7 @@
         c.height = Math.max(1, Math.round(bmp.height * k));
         c.getContext('2d', { willReadFrequently: true }).drawImage(bmp, 0, 0, c.width, c.height);
         bmp.close();
+        if (label) drawLabel(c, label);
         const t = new THREE.CanvasTexture(c);
         t.colorSpace = THREE.SRGBColorSpace;
         t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy()); // keeps tilted photos sharp
@@ -943,11 +969,11 @@
       }
     
       // Every photo gets a small texture. The opened photo gets a sharp one.
-      async function addPhotoFromBlob(blob) {
-        const t = await photoTexture(blob, 448);
+      async function addPhotoFromBlob(blob, label) {
+        const t = await photoTexture(blob, 448, label);
         addPhotoToScene(t);
         const mesh = particleSystem[particleSystem.length - 1].mesh;
-        mesh.userData = { blob, small: t };
+        mesh.userData = { blob, label, small: t };
       }
     
       let sharp = { mesh: null, texture: null };
@@ -958,7 +984,7 @@
         if (sharp.texture) sharp.texture.dispose();
         const mine = sharp = { mesh: wanted, texture: null };
         if (!wanted || !wanted.userData.blob) return;
-        photoTexture(wanted.userData.blob, 1280).then((t) => {
+        photoTexture(wanted.userData.blob, 1280, wanted.userData.label).then((t) => {
           if (sharp !== mine) return;
           mine.texture = t;
           wanted.children[1].material.map = t;
@@ -986,6 +1012,11 @@
         try {
           const raw = Uint8Array.from(atob(keyText.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
           const key = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['decrypt']);
+          let dates = [];
+          try {
+            const d = new Uint8Array(await (await fetch('./photos/dates.bin', { cache: 'no-cache' })).arrayBuffer());
+            dates = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: d.slice(0, 12) }, key, d.slice(12))));
+          } catch (e) { console.warn('Dates not loaded'); }
           const count = await (await fetch('./photos/count.json', { cache: 'no-cache' })).json();
           let shown = 0;
           let next = 1;
@@ -996,7 +1027,7 @@
             try {
               const data = new Uint8Array(await (await fetch(`./photos/${n}.bin`)).arrayBuffer());
               const jpg = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: data.slice(0, 12) }, key, data.slice(12));
-              await addPhotoFromBlob(new Blob([jpg], { type: 'image/jpeg' }));
+              await addPhotoFromBlob(new Blob([jpg], { type: 'image/jpeg' }), dateLabel(dates[n - 1]));
               shown++;
             } catch (e) { console.warn('Photo not loaded:', n); }
             }
